@@ -1,0 +1,11 @@
+#Banco de dados das medições
+dados/*.db
+dados/*.sqlite
+
+#Programa compilado do coletor
+coletor/coletor
+
+#Lixo Python
+__pycache__/
+.venv/
+
