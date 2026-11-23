@@ -109,32 +109,89 @@ tcc-pqc-brasil/
 **Tabela principal (SQLite) — `medicoes`:**
 `id, data_hora, dominio, setor, ip, asn, organizacao_asn, pais_ip, cdn, gerenciamento, tls_versao, grupo_classico, suporta_x25519mlkem768, suporta_secp256r1mlkem768, suporta_mlkem1024, alg_assinatura_cert, classificacao, erro, tempo_ms`
 
-## 10. Fases de desenvolvimento (uma por vez)
+## 10. Fases de desenvolvimento (pensadas para virar artigo)
 
-| Fase | Entrega | Critério de "pronto" |
+O trabalho corre em **duas trilhas paralelas**: a **técnica (F)**, que é o código e os dados, e a **de escrita (E)**, que é o texto.
+Cada fase técnica já entrega um pedaço do artigo, para que a escrita não fique toda para o final.
+Entre as trilhas há **portões (P)**, que são verificações obrigatórias antes de seguir.
+
+### 10.1 Trilha técnica
+
+| Fase | Entrega técnica | O que vai para o artigo | Critério de "pronto" |
+|---|---|---|---|
+| **F0 – Ambiente** ✅ | Go, OpenSSL ≥ 3.5, git e repositório | Versões das ferramentas (para reprodutibilidade) | `go version` e `openssl version` funcionando; repositório criado |
+| **F1 – Prova de conceito** | Programa que testa **1 domínio** | Subseção "Validação do coletor": tabela coletor × `openssl s_client` | Um site sabidamente com PQC e um sem; os resultados batem com o `openssl s_client` |
+| **F2 – Coletor em lote** | Lê CSV, aplica limite de taxa e timeout e grava no SQLite | Descrição do coletor (taxa, timeout, grupos oferecidos) | Roda numa lista de teste de ~20 domínios sem travar; erros registrados, não ignorados |
+| **F3 – Listas por setor** | CSVs de cada setor com a fonte documentada | **Tabela de conjuntos de dados**: setor, fonte, data de obtenção, nº de domínios antes e depois da limpeza | Cada lista tem origem verificável, data registrada e duplicatas removidas |
+| **F4 – Enriquecimento** | ASN, país, detecção de CDN e classificação `PROVEDOR`/`PROPRIO` | Precisão da classificação (quantos acertos na amostra manual) | Amostra aleatória de ~50 domínios conferida à mão; taxa de acerto anotada |
+| **F5 – Piloto e protocolo congelado** | Rodar ~5% de cada lista; ajustar timeout e taxa; estimar a duração da coleta | Parágrafo de calibração (por que esses valores de timeout e taxa) | % de inacessíveis do piloto anotado; **código marcado com a tag git `protocolo-v1`**; passou no **Portão P1** |
+| **F6 – Coletas oficiais (3, mensais)** | Medição completa, sempre com o mesmo código | Período das coletas, totais, % de inacessíveis por setor | Cada coleta salva e versionada (data + checksum do `.db`); nenhuma mudança de código entre coletas sem registro no texto |
+| **F7 – Análise** | Scripts que geram **todas** as tabelas e figuras com um comando | Seção de Resultados | Seguiu o plano de análise da E2; passou no **Portão P2** |
+| **F8 – Artefatos e painel** | Repositório público, dados publicados com DOI (ex.: Zenodo), painel com coleta mensal agendada | Seção "Disponibilidade de artefatos" | Outra pessoa consegue refazer as figuras seguindo o README; painel atualiza sem trabalho manual |
+
+### 10.2 Trilha de escrita
+
+| Etapa | Quando | Entrega | Critério de "pronto" |
+|---|---|---|---|
+| **E1 – Revisão bibliográfica com protocolo** | Junto com F1–F2 | Seção "Trabalhos relacionados" + **tabela comparativa** (estudo, país, amostra, setores, grupos testados, se analisa provedor) | Bases, termos de busca e critérios de inclusão anotados; lacuna confirmada com o orientador |
+| **E2 – Plano de análise** | Junto com F3–F4, **antes da coleta oficial** | Para cada hipótese: a métrica e o teste estatístico (ver 10.4) | Aprovado pelo orientador antes do Portão P1 |
+| **E3 – Introdução, fundamentação e metodologia** | Junto com F4–F6 | Seções 1, 2 e 4 do artigo (ver 10.3) | Metodologia descreve exatamente o código da tag `protocolo-v1` |
+| **E4 – Resultados, discussão e limitações** | Depois da F7 | Seções 5, 6 e 7 do artigo, incluindo "ameaças à validade" | Cada número do texto aponta para o script que o gera |
+| **E5 – Artigo curto** | Depois da E4 | Artigo no modelo da SBC, no limite de páginas da chamada | Revisado pelo orientador; anonimizado se a revisão for às cegas; passou no **Portão P3** |
+| **E6 – Monografia** | Depois da E5 | Monografia = artigo expandido + apêndices (listas, detalhes do coletor, tabelas completas) | Revisada pelo orientador; capa no padrão da Fatec |
+
+### 10.3 Esqueleto do artigo (de onde vem cada seção)
+
+1. **Introdução:** problema "capture agora, decifre depois", lacuna brasileira, contribuições (E3).
+2. **Fundamentação:** TLS 1.3, ML-KEM, grupos híbridos (E3).
+3. **Trabalhos relacionados:** tabela comparativa (E1).
+4. **Metodologia:** conjuntos de dados (F3), coletor e validação (F1, F2), enriquecimento (F4), calibração (F5) e ética (seção 8).
+5. **Resultados:** adoção geral, por setor, provedor × próprio, país de hospedagem, evolução entre as coletas (F6, F7).
+6. **Discussão:** comparação com o Reino Unido (Loizou; Ghadafi, 2026) e com os números comerciais (GeoTrust).
+7. **Limitações e ameaças à validade:**
+   - ponto de medição único;
+   - listas incompletas;
+   - classificação `PROVEDOR`/`PROPRIO` heurística;
+   - servidores que bloqueiam o coletor;
+   - mudança da adoção durante a coleta.
+8. **Conclusão e trabalhos futuros:** ponte para o mestrado (seção 13).
+9. **Disponibilidade de artefatos:** código e dados (F8).
+
+### 10.4 Plano de análise (rascunho para a E2)
+
+- **Proporções** (adoção geral e por setor): porcentagem com **intervalo de confiança de 95% (Wilson)**.
+- **H1** (provedor × próprio): comparar a adoção entre `PROVEDOR` e `PROPRIO` (qui-quadrado). Ajustar uma regressão logística com setor e com gerenciamento e comparar o poder de previsão de cada um (AUC), como no estudo do Reino Unido, para os números serem comparáveis.
+- **H2** (setores): **qui-quadrado** entre setor e adoção, com o tamanho do efeito pelo **V de Cramér**.
+- **H3** (hospedagem no Brasil × exterior): qui-quadrado entre o país do IP e a adoção.
+- **Evolução no tempo:** para os mesmos domínios entre a 1ª e a 3ª coleta, teste de **McNemar** (dados pareados).
+- **Regra:** o plano é decidido **antes** da coleta oficial. Análises extras são permitidas, mas aparecem no texto como "exploratórias".
+
+### 10.5 Portões
+
+- **P1 (antes da F6):** E1 e E2 aprovadas pelo orientador. Seção 8 cumprida: página do projeto no ar, contato para opt-out e User-Agent identificável. Protocolo congelado (`protocolo-v1`).
+- **P2 (antes da E4):** todas as tabelas e figuras são geradas por script a partir dos `.db` versionados, sem número digitado à mão.
+- **P3 (antes de submeter):**
+  - o orientador revisou;
+  - o texto segue o modelo e o limite de páginas da chamada;
+  - o texto está anonimizado se a revisão for às cegas, inclusive os links para o repositório (usar link anônimo ou "disponível após a revisão");
+  - os resultados aparecem agregados por setor, sem expor organizações específicas.
+
+## 11. Cronograma (ajustar ao calendário da Fatec e ao prazo do evento)
+
+| Mês | Trilha técnica | Trilha de escrita |
 |---|---|---|
-| **F0 – Ambiente** | Go, OpenSSL ≥ 3.5, git e pasta do projeto | `go version` e `openssl version` funcionando; repositório criado |
-| **F1 – Prova de conceito** | Programa que testa **1 domínio** | Testar um site sabidamente com PQC (ex.: um atrás da Cloudflare) e um sem; os resultados batem com o `openssl s_client` |
-| **F2 – Coletor em lote** | Lê CSV, aplica limite de taxa e timeout e grava no SQLite | Roda numa lista de teste de ~20 domínios sem travar; erros registrados, não ignorados |
-| **F3 – Listas por setor** | CSVs de cada setor com a fonte documentada | Cada lista tem origem verificável e duplicatas removidas |
-| **F4 – Enriquecimento** | ASN, país, detecção de CDN e classificação `PROVEDOR`/`PROPRIO` | Amostra conferida manualmente |
-| **F5 – Coleta oficial** | Primeira medição completa | Base de dados íntegra; % de inacessíveis documentado |
-| **F6 – Análise** | Estatísticas por setor, testes de H1 a H3 e gráficos | Cada número do texto reproduzível por script |
-| **F7 – Painel e série histórica** | Página pública e coleta mensal agendada | Painel atualiza com nova medição sem trabalho manual |
-| **F8 – Escrita** | Monografia e artigo curto | Revisado pelo orientador |
+| 1 | F1 (+ F0 na máquina nova) | E1 (revisão) e **escolha do evento com o orientador** |
+| 2 | F2 e F3 | E1 (fim) e E2 (plano de análise) |
+| 3 | F4, F5 (piloto), **P1** e 1ª coleta oficial no fim do mês | E3 (metodologia) |
+| 4 | 2ª coleta; scripts da F7 rodando sobre a 1ª coleta | E3 (introdução e fundamentação) |
+| 5 | 3ª coleta; F7 final; **P2**; F8 | E4 (resultados, discussão, limitações) |
+| 6 | Ajustes finais | E5 (artigo, **P3**, submissão) e E6 (monografia e defesa) |
 
-## 11. Cronograma (ajustar ao calendário da Fatec)
-
-| Mês | Atividades |
-|---|---|
-| 1 | Revisão bibliográfica, validação com orientador, F0–F1 |
-| 2 | F2–F3 |
-| 3 | F4–F5 (primeira coleta oficial) |
-| 4 | F6 (análise) e segunda coleta |
-| 5 | F7 (painel) e terceira coleta, escrita |
-| 6 | Finalização da monografia, artigo e apresentação |
-
-Ter **pelo menos 3 coletas mensais** permite mostrar a evolução no tempo, o que fortalece muito o trabalho.
+- **Eventos-alvo:** WTG do SBRC ou WTICG do SBSeg. As datas de 2027 ainda não estavam publicadas em 23/11/2026; conferir nos sites oficiais (sbrc.sbc.org.br e sbseg.sbc.org.br).
+  - O WTICG faz revisão às cegas pelos dois lados.
+  - No WTG, os melhores trabalhos são convidados a enviar versão estendida para a revista ReCiC.
+- **Se o prazo do evento cair antes da 3ª coleta:** submeter o artigo com as coletas 1 e 2 e incluir a 3ª só na monografia.
+- Ter **pelo menos 3 coletas mensais** permite mostrar a evolução no tempo, o que fortalece muito o trabalho.
 
 ## 12. Resultados esperados
 
