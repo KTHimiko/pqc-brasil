@@ -9,3 +9,5 @@ coletor/coletor
 __pycache__/
 .venv/
 
+#Teste Golang
+teste/
