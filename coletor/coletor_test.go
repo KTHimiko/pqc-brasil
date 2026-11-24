@@ -52,6 +52,29 @@ func TestIsServerRejection(t *testing.T) {
 	}
 }
 
+func TestSampleTargets(t *testing.T) {
+	var all []Target
+	for _, d := range []string{"a.br", "b.br", "c.br", "d.br", "e.br", "f.br", "g.br", "h.br"} {
+		all = append(all, Target{Domain: d})
+	}
+	first := sampleTargets(all, 3, "seed-1")
+	again := sampleTargets(all, 3, "seed-1")
+	if len(first) != 3 {
+		t.Fatalf("got %d targets, want 3", len(first))
+	}
+	for i := range first {
+		if first[i] != again[i] {
+			t.Fatalf("same seed gave different samples: %v vs %v", first, again)
+		}
+	}
+	if all[0].Domain != "a.br" {
+		t.Error("sampleTargets must not reorder the input slice")
+	}
+	if got := sampleTargets(all, 100, "x"); len(got) != len(all) {
+		t.Errorf("n larger than list: got %d, want %d", len(got), len(all))
+	}
+}
+
 func TestReadList(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "list.csv")
 	content := "domain,sector,source\n# a comment\nExample.com.br, government, manual\nexample.com.br,government,duplicate\n\nother.br,health,manual\n"

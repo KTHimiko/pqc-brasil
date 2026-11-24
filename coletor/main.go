@@ -33,6 +33,8 @@ func main() {
 	runID := flag.String("run", time.Now().UTC().Format("2006-01-02"), "name of this collection (rows are grouped by it)")
 	rate := flag.Int("rate", 2, fmt.Sprintf("TLS connections per second, in total (1 to %d)", maxRate))
 	timeout := flag.Duration("timeout", 10*time.Second, "time limit for each connection (TCP + TLS handshake)")
+	sample := flag.Int("sample", 0, "test only N domains, chosen reproducibly from the list (0 = all)")
+	seed := flag.String("seed", "tcc-pqc-brasil", "seed for -sample (same seed = same sample)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage:")
 		fmt.Fprintln(os.Stderr, "  coletor <domain>                 test one domain and print the result")
@@ -54,7 +56,7 @@ func main() {
 
 	switch {
 	case *listPath != "":
-		if err := runBatch(prober, *listPath, *dbPath, *runID); err != nil {
+		if err := runBatch(prober, *listPath, *dbPath, *runID, *sample, *seed); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			os.Exit(1)
 		}
@@ -69,10 +71,15 @@ func main() {
 // runBatch tests every domain of the list and saves one row per domain.
 // Domains already measured in the same run are skipped, so an interrupted
 // collection can be restarted with the same command.
-func runBatch(prober *Prober, listPath, dbPath, runID string) error {
+func runBatch(prober *Prober, listPath, dbPath, runID string, sample int, seed string) error {
 	targets, err := readList(listPath)
 	if err != nil {
 		return err
+	}
+	if sample > 0 {
+		total := len(targets)
+		targets = sampleTargets(targets, sample, seed)
+		fmt.Printf("Sample: %d of %d domains (seed %q)\n", len(targets), total, seed)
 	}
 	store, err := openStore(dbPath)
 	if err != nil {

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -65,4 +68,22 @@ func readList(path string) ([]Target, error) {
 		})
 	}
 	return targets, nil
+}
+
+// sampleTargets returns n targets chosen in a reproducible "random" way:
+// targets are ordered by SHA-256(seed + ":" + domain) and the first n are
+// kept. The same list, n and seed always give the same sample, on any
+// machine and any Go version. If n >= len(targets), all targets are returned.
+func sampleTargets(targets []Target, n int, seed string) []Target {
+	if n >= len(targets) {
+		return targets
+	}
+	key := func(t Target) string {
+		sum := sha256.Sum256([]byte(seed + ":" + t.Domain))
+		return hex.EncodeToString(sum[:])
+	}
+	sorted := make([]Target, len(targets))
+	copy(sorted, targets)
+	sort.Slice(sorted, func(i, j int) bool { return key(sorted[i]) < key(sorted[j]) })
+	return sorted[:n]
 }
