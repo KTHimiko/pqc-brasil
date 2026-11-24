@@ -49,7 +49,7 @@
 
 | Setor | Fonte da lista (pública) |
 |---|---|
-| Governo | Domínios `.gov.br` (federal, estaduais e municipais), a partir de listas públicas e portais de dados abertos |
+| Governo | Dois subsetores (ver `listas/README.md`):<br>**Prefeituras:** municípios do IBGE → `<cidade>.<uf>.gov.br` verificado no DNS (5.234 de 5.571).<br>**Registro nacional `.gov.br`:** lista oficial de 2018 − cancelados, verificada no DNS, + o portal `gov.br` (792 domínios).<br>Governos estaduais ainda não têm lista. |
 | Bancos e fintechs | Instituições autorizadas pelo Banco Central |
 | Educação superior | Instituições cadastradas no e-MEC |
 | Saúde | Grandes hospitais e operadoras de planos de saúde |

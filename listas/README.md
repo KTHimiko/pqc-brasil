@@ -10,7 +10,50 @@ Esta tabela vai para a seção de Metodologia do artigo (F3).
 | Arquivo | Setor | Fonte | Obtido em (UTC) | Antes da limpeza | Depois da limpeza |
 |---|---|---|---|---|---|
 | `isp-peeringdb.csv` | `isp` (provedores de acesso) | PeeringDB, API pública | 2026-11-24 00:19 | 2.579 redes | 2.455 sites únicos |
+| `gov-municipal.csv` | `gov-municipal` (prefeituras) | IBGE (lista de municípios) + verificação no DNS | 2026-11-24 21:51 | 5.571 municípios | 5.234 domínios |
+| `gov-federal.csv` | `gov-federal` (registro nacional `.gov.br`) | Domínios Gov.br (cópia de 2018) − lista oficial de cancelados + DNS | 2026-11-24 21:51 | 1.594 domínios | 792 domínios |
 | `test-sample.csv` | vários | escolha manual, **só para testar o coletor (F2)** | 2026-11-23 | 20 | 20 |
+
+## `gov-municipal.csv` e `gov-federal.csv` — governo
+
+Gerador: `listas/tools/govbr` (`cd listas/tools/govbr && go run .`, cerca de 10 min por causa das consultas DNS).
+Os dados de origem são abertos e ficam versionados em `raw/`:
+- `ibge-municipios.json`
+- `govbr-dominios-2018.csv`
+- `govbr-dominios-cancelados.csv`
+
+### Prefeituras (`gov-municipal`)
+- **Fonte:** lista oficial de municípios do IBGE (API `servicodados.ibge.gov.br`, 5.571 localidades).
+- **Regra:**
+  - o nome provável é `<cidade>.<uf>.gov.br`, com o nome da cidade sem acentos, espaços nem pontuação (ex.: Águas de Lindóia → `aguasdelindoia.sp.gov.br`); se não existir, tenta a forma com hífen;
+  - o domínio fica na lista se ele ou o `www.` correspondente **existe no DNS**.
+- **Por que DNS, e não logs de certificados (CT):** o crt.sh corta consultas grandes. Em 24/11/2026, `adamantina.sp.gov.br` tinha 9 certificados válidos, mas não apareceu na consulta `%.sp.gov.br`. Ele também falha às vezes e não acha nomes que só têm certificado no `www.`.
+- **Cuidados automáticos e manuais:**
+  - **zona com curinga:** o gerador testa um nome aleatório em cada `<uf>.gov.br`. O DF responde qualquer nome, então foi pulado. O DF também não tem prefeitura (Brasília é governada pelo GDF);
+  - **colisões de nome:** a cidade de Saúde (BA) foi excluída porque `saude.ba.gov.br` é a Secretaria da Saúde da Bahia (SESAB), conferido pelo título da página em 24/11/2026. Outras coincidências (União-PI, Esperança-PB, Vitória-ES etc.) são cidades de verdade.
+- **Resultado:**
+  - 5.234 de 5.571 (94%);
+  - 295 sem domínio no padrão, 40 com erro de DNS, 1 pulado (DF), 1 colisão;
+  - das capitais conferidas, só o Rio de Janeiro ficou de fora.
+- **Limitações (declarar no artigo):**
+  - prefeituras com outro padrão de endereço (`.com.br`, `pm<cidade>`, `prefeitura.<uf>.gov.br` etc.) ficam fora: são os 6% restantes;
+  - o domínio pode existir no DNS e não ter site (o coletor registra como `UNREACHABLE`);
+  - o nome pode pertencer a outro órgão: as colisões foram procuradas só contra palavras comuns de órgãos.
+
+### Registro nacional (`gov-federal`)
+- **Fonte:** conjunto "Domínios Gov.br" (Secretaria de Governo Digital, a partir do Registro.br).
+  - A versão no [dados.gov.br](https://dados.gov.br/dados/conjuntos-dados/dominios-gov-br) exige chave de API e indica atualização em 2022.
+  - Por isso foi usada a cópia pública do repositório [GovBrasil/Sites](https://github.com/GovBrasil/Sites), com **datas até novembro de 2018**.
+- **Limpeza:**
+  - retirados 359 domínios da **lista oficial de cancelados** (unificação dos sites federais no `www.gov.br`);
+  - mantidos só os que existem no DNS (ou o `www.`);
+  - **acrescentado `gov.br`**, porque o portal unificado `www.gov.br` hospeda hoje a maioria dos órgãos federais.
+- **Resultado:** 792 domínios (196 não existem mais e 248 têm DNS quebrado ou sem resposta).
+  - Numa amostra de 25 que ficaram fora: 2 `NXDOMAIN`, 9 sem endereço, 4 `SERVFAIL` e 10 sem resposta.
+- **Limitações:**
+  - a lista é de 2018: órgãos criados depois **não entram**;
+  - o registro `.gov.br` de 2º nível inclui também empresas públicas e alguns órgãos não federais;
+  - **pendente:** tentar obter a versão atual no dados.gov.br, que pede cadastro para ter a chave da API.
 
 ## `isp-peeringdb.csv` — provedores regionais
 
