@@ -1,71 +1,150 @@
-// Command coletor checks whether a website accepts post-quantum key exchange.
+// Command coletor measures post-quantum key exchange support of websites.
 //
-// F1 (proof of concept): it opens one TLS 1.3 connection to <domain>:443
-// offering ONLY the hybrid group X25519MLKEM768. If the handshake completes,
-// the server supports it; if it fails, it does not (or the site is down).
+// For each domain it makes one "reference" TLS handshake (classical groups
+// only) and, if the server speaks TLS 1.3, one handshake per post-quantum
+// group. Only TLS handshakes on port 443 are made: no data is sent, no
+// ports are scanned (see PRE_PROJETO_TCC.md, section 8).
 //
-// Usage: go run . <domain>
+// Single domain (prints the result, saves nothing):
+//
+//	go run . cloudflare.com
+//
+// Batch (reads a CSV list, saves to SQLite):
+//
+//	go run . -list ../listas/test-sample.csv -db ../dados/measurements.db -run 2026-11-test
 package main
 
 import (
 	"crypto/tls"
+	"flag"
 	"fmt"
-	"net"
 	"os"
+	"strings"
 	"time"
 )
 
-// connectTimeout limits how long we wait for the server, so a dead site
-// cannot hang the program.
-const connectTimeout = 10 * time.Second
+// maxRate is a hard ethical limit: never more than this many connections
+// per second, whatever the -rate flag says.
+const maxRate = 5
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Println("Usage: coletor <domain>   (example: coletor cloudflare.com)")
+	listPath := flag.String("list", "", "CSV list of domains (header: domain,sector,source)")
+	dbPath := flag.String("db", "../dados/measurements.db", "SQLite file to write results to")
+	runID := flag.String("run", time.Now().UTC().Format("2006-01-02"), "name of this collection (rows are grouped by it)")
+	rate := flag.Int("rate", 2, fmt.Sprintf("TLS connections per second, in total (1 to %d)", maxRate))
+	timeout := flag.Duration("timeout", 10*time.Second, "time limit for each connection (TCP + TLS handshake)")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage:")
+		fmt.Fprintln(os.Stderr, "  coletor <domain>                 test one domain and print the result")
+		fmt.Fprintln(os.Stderr, "  coletor -list <file.csv> [flags] test a list and save to SQLite")
+		fmt.Fprintln(os.Stderr, "Flags:")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+
+	if *rate < 1 || *rate > maxRate {
+		fmt.Fprintf(os.Stderr, "-rate must be between 1 and %d\n", maxRate)
 		os.Exit(1)
 	}
 
-	domain := os.Args[1]
-	fmt.Printf("Testing: %s\n", domain)
+	// One shared ticker = one shared rate limit for every connection.
+	ticker := time.NewTicker(time.Second / time.Duration(*rate))
+	defer ticker.Stop()
+	prober := &Prober{Timeout: *timeout, Limiter: ticker.C}
 
-	config := &tls.Config{
-		// ServerName is sent in the handshake (SNI) so the server knows
-		// which site we want, like a browser does.
-		ServerName: domain,
-
-		// Post-quantum groups only exist in TLS 1.3.
-		MinVersion: tls.VersionTLS13,
-		MaxVersion: tls.VersionTLS13,
-
-		// Offer ONLY the post-quantum hybrid group. When this list is set,
-		// Go uses exactly these groups instead of its defaults.
-		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
-
-		// We measure key exchange, not certificate validity. Without this,
-		// a site with an expired certificate would look like "no PQC".
-		// Safe here because we send no data over the connection.
-		// openssl s_client behaves the same way (it reports, but continues).
-		InsecureSkipVerify: true,
+	switch {
+	case *listPath != "":
+		if err := runBatch(prober, *listPath, *dbPath, *runID); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+	case flag.NArg() == 1:
+		printMeasurement(prober.Probe(strings.ToLower(flag.Arg(0)), "manual"))
+	default:
+		flag.Usage()
+		os.Exit(1)
 	}
+}
 
-	dialer := &net.Dialer{Timeout: connectTimeout}
-	address := net.JoinHostPort(domain, "443")
-
-	start := time.Now()
-	conn, err := tls.DialWithDialer(dialer, "tcp", address, config)
-	elapsed := time.Since(start)
-
+// runBatch tests every domain of the list and saves one row per domain.
+// Domains already measured in the same run are skipped, so an interrupted
+// collection can be restarted with the same command.
+func runBatch(prober *Prober, listPath, dbPath, runID string) error {
+	targets, err := readList(listPath)
 	if err != nil {
-		fmt.Println("Result:   NOT ACCEPTED (handshake with X25519MLKEM768 failed)")
-		fmt.Printf("Error:    %v\n", err)
-		fmt.Printf("Time:     %d ms\n", elapsed.Milliseconds())
-		os.Exit(2)
+		return err
 	}
-	defer conn.Close()
+	store, err := openStore(dbPath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
 
-	state := conn.ConnectionState()
-	fmt.Println("Result:   ACCEPTED")
-	fmt.Printf("TLS:      %s\n", tls.VersionName(state.Version))
-	fmt.Printf("Group:    %s\n", state.CurveID)
-	fmt.Printf("Time:     %d ms\n", elapsed.Milliseconds())
+	fmt.Printf("Run %q: %d domains from %s -> %s\n", runID, len(targets), listPath, dbPath)
+	counts := map[string]int{}
+	skipped := 0
+	for i, t := range targets {
+		done, err := store.Done(runID, t.Domain)
+		if err != nil {
+			return err
+		}
+		if done {
+			skipped++
+			continue
+		}
+		m := prober.Probe(t.Domain, t.Sector)
+		if err := store.Save(runID, m); err != nil {
+			return fmt.Errorf("saving %s: %w", t.Domain, err)
+		}
+		counts[m.Classification]++
+		fmt.Printf("[%d/%d] %-32s %-13s %6d ms\n", i+1, len(targets), t.Domain, m.Classification, m.Elapsed.Milliseconds())
+	}
+
+	fmt.Println("Summary:")
+	for _, c := range []string{ClassPQCHybrid, ClassPQCPure, ClassClassical, ClassNoTLS13, ClassInconclusive, ClassUnreachable} {
+		fmt.Printf("  %-13s %d\n", c, counts[c])
+	}
+	if skipped > 0 {
+		fmt.Printf("  (skipped %d already measured in this run)\n", skipped)
+	}
+	return nil
+}
+
+// printMeasurement shows one result in a human-friendly way.
+func printMeasurement(m Measurement) {
+	fmt.Printf("Domain:          %s\n", m.Domain)
+	fmt.Printf("Host tested:     %s\n", orDash(m.Host))
+	fmt.Printf("IP:              %s\n", orDash(m.IP))
+	fmt.Printf("TLS version:     %s\n", orDash(m.TLSVersion))
+	fmt.Printf("Classical group: %s\n", orDash(m.ClassicalGroup))
+	fmt.Printf("Cert signature:  %s\n", orDash(m.CertSignatureAlg))
+	for _, g := range pqGroups {
+		fmt.Printf("%-16s %s\n", g.String()+":", pqText(m.PQ, g))
+	}
+	fmt.Printf("Classification:  %s\n", m.Classification)
+	fmt.Printf("Time:            %d ms\n", m.Elapsed.Milliseconds())
+	for _, e := range m.Errors {
+		fmt.Printf("Error:           %s\n", e)
+	}
+}
+
+func pqText(pq map[tls.CurveID]*bool, g tls.CurveID) string {
+	v, tested := pq[g]
+	switch {
+	case !tested:
+		return "not tested"
+	case v == nil:
+		return "unknown (network error)"
+	case *v:
+		return "ACCEPTED"
+	default:
+		return "rejected"
+	}
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }

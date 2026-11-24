@@ -1,0 +1,25 @@
+domain,sector,source
+# Test list for phase F2 only (NOT research data): 20 public sites chosen by hand
+# to exercise every path of the collector. Real lists come in phase F3.
+www.gov.br,government,manual-test
+www.bcb.gov.br,government,manual-test
+www.anatel.gov.br,government,manual-test
+www.cps.sp.gov.br,government,manual-test
+www.itau.com.br,banking,manual-test
+www.bb.com.br,banking,manual-test
+www.caixa.gov.br,banking,manual-test
+nubank.com.br,banking,manual-test
+www.usp.br,education,manual-test
+www.unicamp.br,education,manual-test
+www.ufsc.br,education,manual-test
+www.fatecosasco.edu.br,education,manual-test
+einstein.br,health,manual-test
+www.hcor.com.br,health,manual-test
+brisanet.com.br,isp,manual-test
+algartelecom.com.br,isp,manual-test
+cloudflare.com,control,manual-test
+www.google.com,control,manual-test
+# expired certificate: must still be measured (we do not validate certificates)
+expired.badssl.com,test,manual-test
+# reserved TLD (RFC 2606), never exists: must be UNREACHABLE
+nao-existe.invalid,test,manual-test
