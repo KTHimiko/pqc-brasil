@@ -2,6 +2,11 @@
 dados/*.db
 dados/*.sqlite
 
+#Dados do PeeringDB: a AUP proíbe repassar em bloco sem permissão.
+#Ficam só no disco até o PeeringDB autorizar (ver listas/README.md).
+listas/raw/
+listas/isp-peeringdb.csv
+
 #Programa compilado do coletor
 coletor/coletor
 

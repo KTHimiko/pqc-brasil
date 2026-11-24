@@ -53,7 +53,7 @@
 | Bancos e fintechs | Instituições autorizadas pelo Banco Central |
 | Educação superior | Instituições cadastradas no e-MEC |
 | Saúde | Grandes hospitais e operadoras de planos de saúde |
-| Provedores regionais | Prestadoras de SCM registradas na Anatel (os sites institucionais delas) |
+| Provedores regionais | **PeeringDB**: redes brasileiras do tipo `Cable/DSL/ISP` com site declarado (2.455 sites, obtidos em 24/11/2026; ver `listas/README.md`). A Anatel tem o universo oficial de prestadoras de SCM, mas não informa o site delas. Ela pode servir depois para estimar a cobertura da lista. |
 | Controle (referência) | Sites `.br` mais acessados, a partir da lista Tranco filtrada |
 
 **Fora do escopo:** varredura de portas, testes de vulnerabilidade, qualquer serviço que não seja o site HTTPS público (porta 443).
