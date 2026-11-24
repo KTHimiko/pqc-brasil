@@ -62,24 +62,31 @@
 
 Para cada domínio:
 
-1. **DNS:** resolver `dominio` e `www.dominio` e guardar os IPs.
-2. **Teste pós-quântico:** abrir uma conexão TLS 1.3 na porta 443 oferecendo **somente** grupos pós-quânticos:
+1. **Teste de referência (primeiro):** uma conexão "normal" que oferece **só grupos clássicos** (X25519, P-256, P-384, P-521) e aceita TLS 1.0 a 1.3, inclusive suítes antigas. O objetivo é que servidores velhos apareçam como `NO_TLS13`, e não como inacessíveis. Ela registra o IP, a versão de TLS e o grupo clássico negociado, e separa "não suporta PQC" de "site fora do ar". O coletor tenta primeiro `dominio` e, se falhar, `www.dominio`. O nome que funcionou é guardado (`host`) e usado nos testes seguintes.
+2. **Teste pós-quântico:** só se a referência usar TLS 1.3. É **um handshake por grupo**, oferecendo **somente** aquele grupo, na porta 443:
    - `X25519MLKEM768` (principal)
    - `SecP256r1MLKEM768`
    - `MLKEM1024` (pós-quântico puro)
 
-   Se o handshake completar, o servidor **suporta**. Se falhar, não suporta.
-3. **Teste de referência:** uma conexão normal, para registrar a versão de TLS e o grupo clássico negociado (ex.: X25519). Isso separa "não suporta PQC" de "site fora do ar".
-4. **Certificado:** algoritmo de assinatura (RSA, ECDSA etc.). A assinatura pós-quântica ainda é rara, mas o dado é útil para a discussão.
-5. **Hospedagem:** ASN e organização dona do IP, país do IP e se está atrás de CDN. Classificar cada domínio como `PROVEDOR` (configuração TLS gerenciada por CDN/nuvem/hospedagem), `PROPRIO` (gerenciada pela organização) ou `DESCONHECIDO`, seguindo o método de Wickramasinghe et al. (2026): sinais de DNS (CNAME), cabeçalhos HTTP e, em último caso, o dono do ASN.
+   Cada grupo recebe um de três resultados:
+   - **aceito**, se o handshake completou;
+   - **recusado**, se o servidor respondeu com um alerta TLS, por exemplo `handshake failure`;
+   - **desconhecido**, se houve problema de rede (timeout, conexão resetada). O desconhecido **não** é contado como recusa.
+
+   Na F2, alguns servidores simplesmente não responderam ao `MLKEM1024`; o `openssl` confirma o mesmo comportamento.
+3. **DNS:** é resolvido pela própria conexão. O IP efetivamente usado é guardado.
+4. **Certificado:** algoritmo de assinatura (RSA, ECDSA etc.), lido na referência e sem validar o certificado. A assinatura pós-quântica ainda é rara, mas o dado é útil para a discussão.
+5. **Hospedagem:** ASN e organização dona do IP, país do IP e se está atrás de CDN. Classificar cada domínio como `PROVIDER` (configuração TLS gerenciada por CDN/nuvem/hospedagem), `SELF` (gerenciada pela organização) ou `UNKNOWN`, seguindo o método de Wickramasinghe et al. (2026): sinais de DNS (CNAME), cabeçalhos HTTP e, em último caso, o dono do ASN.
 6. **Registro:** data e hora, erros e tempo de resposta.
 
 ### Classificação final de cada domínio
-- `PQC_HIBRIDO`: aceitou o X25519MLKEM768 ou o SecP256r1MLKEM768
-- `PQC_PURO`: aceitou o MLKEM1024
-- `CLASSICO`: TLS funcionando, mas sem PQC
-- `SEM_TLS13`: só TLS 1.2 ou inferior
-- `INACESSIVEL`: erro de DNS, timeout ou recusa
+Os nomes ficam em inglês, como no código:
+- `PQC_HYBRID`: aceitou o X25519MLKEM768 ou o SecP256r1MLKEM768
+- `PQC_PURE`: aceitou só o MLKEM1024
+- `CLASSICAL`: TLS 1.3 funcionando, e os três grupos pós-quânticos foram recusados
+- `NO_TLS13`: só TLS 1.2 ou inferior
+- `INCONCLUSIVE`: nenhum grupo pós-quântico aceito, mas algum teste teve erro de rede (não dá para afirmar "sem PQC")
+- `UNREACHABLE`: a referência falhou no domínio e no `www.` (erro de DNS, timeout ou conexão recusada)
 
 ## 8. Ética e boas práticas (obrigatório)
 
@@ -98,7 +105,7 @@ Para cada domínio:
 **Componentes:**
 ```
 tcc-pqc-brasil/
-├── listas/          # CSVs de domínios por setor (dominio, setor, fonte)
+├── listas/          # CSVs de domínios por setor, cabeçalho: domain,sector,source
 ├── coletor/         # programa Go: lê a lista, testa, grava resultados
 ├── dados/           # banco SQLite com todas as medições
 ├── analise/         # scripts de estatística e gráficos (Python ou Go)
@@ -106,8 +113,14 @@ tcc-pqc-brasil/
 └── PRE_PROJETO_TCC.md
 ```
 
-**Tabela principal (SQLite) — `medicoes`:**
-`id, data_hora, dominio, setor, ip, asn, organizacao_asn, pais_ip, cdn, gerenciamento, tls_versao, grupo_classico, suporta_x25519mlkem768, suporta_secp256r1mlkem768, suporta_mlkem1024, alg_assinatura_cert, classificacao, erro, tempo_ms`
+**Tabela principal (SQLite) — `measurements`** (nomes em inglês, como no código; o esquema completo está em `coletor/store.go`):
+`id, run_id, measured_at, domain, sector, host, ip, asn, asn_org, ip_country, cdn, management, tls_version, classical_group, x25519mlkem768, secp256r1mlkem768, mlkem1024, cert_signature_alg, classification, error, elapsed_ms`
+
+- `run_id` identifica a coleta (ex.: `2027-03`). Um mesmo domínio só aparece uma vez por coleta. Se a coleta for interrompida, basta rodar o mesmo comando de novo, e o coletor pula o que já mediu.
+- Grupos pós-quânticos: `1` = aceito, `0` = recusado, `NULL` = desconhecido ou não testado.
+- `asn`, `asn_org`, `ip_country`, `cdn` e `management` ficam vazios até a F4.
+
+**Limite de taxa no código:** uma taxa única para o programa inteiro (padrão: 2 conexões por segundo; o máximo de 5 está fixado no código) e timeout de 10 s por conexão. Cada domínio usa no máximo 4 conexões em sequência.
 
 ## 10. Fases de desenvolvimento (pensadas para virar artigo)
 
@@ -123,7 +136,7 @@ Entre as trilhas há **portões (P)**, que são verificações obrigatórias ant
 | **F1 – Prova de conceito** | Programa que testa **1 domínio** | Subseção "Validação do coletor": tabela coletor × `openssl s_client` | Um site sabidamente com PQC e um sem; os resultados batem com o `openssl s_client` |
 | **F2 – Coletor em lote** | Lê CSV, aplica limite de taxa e timeout e grava no SQLite | Descrição do coletor (taxa, timeout, grupos oferecidos) | Roda numa lista de teste de ~20 domínios sem travar; erros registrados, não ignorados |
 | **F3 – Listas por setor** | CSVs de cada setor com a fonte documentada | **Tabela de conjuntos de dados**: setor, fonte, data de obtenção, nº de domínios antes e depois da limpeza | Cada lista tem origem verificável, data registrada e duplicatas removidas |
-| **F4 – Enriquecimento** | ASN, país, detecção de CDN e classificação `PROVEDOR`/`PROPRIO` | Precisão da classificação (quantos acertos na amostra manual) | Amostra aleatória de ~50 domínios conferida à mão; taxa de acerto anotada |
+| **F4 – Enriquecimento** | ASN, país, detecção de CDN e classificação `PROVIDER`/`SELF` | Precisão da classificação (quantos acertos na amostra manual) | Amostra aleatória de ~50 domínios conferida à mão; taxa de acerto anotada |
 | **F5 – Piloto e protocolo congelado** | Rodar ~5% de cada lista; ajustar timeout e taxa; estimar a duração da coleta | Parágrafo de calibração (por que esses valores de timeout e taxa) | % de inacessíveis do piloto anotado; **código marcado com a tag git `protocolo-v1`**; passou no **Portão P1** |
 | **F6 – Coletas oficiais (3, mensais)** | Medição completa, sempre com o mesmo código | Período das coletas, totais, % de inacessíveis por setor | Cada coleta salva e versionada (data + checksum do `.db`); nenhuma mudança de código entre coletas sem registro no texto |
 | **F7 – Análise** | Scripts que geram **todas** as tabelas e figuras com um comando | Seção de Resultados | Seguiu o plano de análise da E2; passou no **Portão P2** |
@@ -151,7 +164,7 @@ Entre as trilhas há **portões (P)**, que são verificações obrigatórias ant
 7. **Limitações e ameaças à validade:**
    - ponto de medição único;
    - listas incompletas;
-   - classificação `PROVEDOR`/`PROPRIO` heurística;
+   - classificação `PROVIDER`/`SELF` heurística;
    - servidores que bloqueiam o coletor;
    - mudança da adoção durante a coleta.
 8. **Conclusão e trabalhos futuros:** ponte para o mestrado (seção 13).
@@ -160,7 +173,7 @@ Entre as trilhas há **portões (P)**, que são verificações obrigatórias ant
 ### 10.4 Plano de análise (rascunho para a E2)
 
 - **Proporções** (adoção geral e por setor): porcentagem com **intervalo de confiança de 95% (Wilson)**.
-- **H1** (provedor × próprio): comparar a adoção entre `PROVEDOR` e `PROPRIO` (qui-quadrado). Ajustar uma regressão logística com setor e com gerenciamento e comparar o poder de previsão de cada um (AUC), como no estudo do Reino Unido, para os números serem comparáveis.
+- **H1** (provedor × próprio): comparar a adoção entre `PROVIDER` e `SELF` (qui-quadrado). Ajustar uma regressão logística com setor e com gerenciamento e comparar o poder de previsão de cada um (AUC), como no estudo do Reino Unido, para os números serem comparáveis.
 - **H2** (setores): **qui-quadrado** entre setor e adoção, com o tamanho do efeito pelo **V de Cramér**.
 - **H3** (hospedagem no Brasil × exterior): qui-quadrado entre o país do IP e a adoção.
 - **Evolução no tempo:** para os mesmos domínios entre a 1ª e a 3ª coleta, teste de **McNemar** (dados pareados).
