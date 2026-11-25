@@ -13,7 +13,7 @@ import (
 const (
 	ClassPQCHybrid    = "PQC_HYBRID"   // accepted X25519MLKEM768 or SecP256r1MLKEM768
 	ClassPQCPure      = "PQC_PURE"     // accepted only MLKEM1024
-	ClassClassical    = "CLASSICAL"    // TLS 1.3 works, but every PQ group was rejected
+	ClassClassical    = "CLASSICAL"    // TLS 1.3 works, but no PQ group was accepted (see classify)
 	ClassNoTLS13      = "NO_TLS13"     // server speaks only TLS 1.2 or older
 	ClassUnreachable  = "UNREACHABLE"  // DNS error, timeout or connection refused
 	ClassInconclusive = "INCONCLUSIVE" // no PQ group accepted, but some test hit a network error
@@ -30,6 +30,13 @@ var pqGroups = []tls.CurveID{
 // out on purpose, so the reference tells us the classical group the server picks.
 var classicalGroups = []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521}
 
+// browserGroups imitate what Chrome and Firefox offer today: the hybrid group
+// first, then classical ones. With this list Go sends TWO key shares in the
+// same ClientHello (X25519MLKEM768 and an X25519 fallback), like a browser.
+// Checked in crypto/tls/handshake_client.go (Go 1.27): "All the PQ hybrids
+// sort first, and produce a fallback ECDH share."
+var browserGroups = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384}
+
 // Measurement is everything we learn about one domain in one run.
 // It maps to one row of the "measurements" table.
 type Measurement struct {
@@ -41,6 +48,8 @@ type Measurement struct {
 	TLSVersion       string
 	ClassicalGroup   string
 	PQ               map[tls.CurveID]*bool // true = accepted, false = rejected, nil = unknown
+	BrowserOK        *bool                 // browser-like handshake: true = worked, false = rejected, nil = network error
+	BrowserGroup     string                // group the server chose in the browser-like handshake
 	CertSignatureAlg string
 	Classification   string
 	Errors           []string
@@ -49,15 +58,21 @@ type Measurement struct {
 
 // Prober runs the TLS tests. Every connection waits for the shared rate
 // limiter first, so the whole program never exceeds the configured rate.
+// The limiter is a channel, so several goroutines can share one Prober.
 type Prober struct {
 	Timeout time.Duration
 	Limiter <-chan time.Time
+	// Gap is the minimum time between two connections to the SAME domain,
+	// so one server never sees a burst of handshakes (some firewalls block
+	// that; see PRE_PROJETO_TCC.md, section 8).
+	Gap time.Duration
 }
 
-// Probe measures one domain:
+// Probe measures one domain (at most 6 connections, at least Gap apart):
 //  1. reference handshake (classical groups) on domain, then www.domain if needed;
-//  2. if the server speaks TLS 1.3, one handshake per post-quantum group;
-//  3. classification.
+//  2. if the server speaks TLS 1.3, one browser-like handshake (hybrid + classical);
+//  3. one handshake per post-quantum group, offering only that group;
+//  4. classification.
 //
 // The result is a named return value ("m") so that the deferred function
 // below can set the total time after every "return".
@@ -71,6 +86,19 @@ func (p *Prober) Probe(domain, sector string) (m Measurement) {
 	}
 	defer func() { m.Elapsed = time.Since(start) }()
 
+	// connect waits for the per-domain gap, then for the global rate limit.
+	var last time.Time
+	connect := func(host string, config *tls.Config) (tls.ConnectionState, net.Addr, error) {
+		if !last.IsZero() {
+			if wait := p.Gap - time.Since(last); wait > 0 {
+				time.Sleep(wait)
+			}
+		}
+		state, addr, err := p.handshake(host, config)
+		last = time.Now()
+		return state, addr, err
+	}
+
 	// Step 1: reference handshake. Many sites only answer on "www.", so we
 	// try it as a second option.
 	hosts := []string{domain}
@@ -81,7 +109,7 @@ func (p *Prober) Probe(domain, sector string) (m Measurement) {
 	var refErr error
 	for _, host := range hosts {
 		var addr net.Addr
-		ref, addr, refErr = p.handshake(host, referenceConfig(host))
+		ref, addr, refErr = connect(host, referenceConfig(host))
 		if refErr == nil {
 			m.Host = host
 			if tcp, ok := addr.(*net.TCPAddr); ok {
@@ -107,9 +135,24 @@ func (p *Prober) Probe(domain, sector string) (m Measurement) {
 		return m
 	}
 
-	// Step 2: one handshake per post-quantum group, on the host that worked.
+	// Step 2: browser-like handshake. It shows what a real visitor gets, and
+	// it separates servers that do not support PQ (they pick X25519 here)
+	// from servers that break when a PQ key share is present.
+	browser, _, err := connect(m.Host, browserConfig(m.Host))
+	switch {
+	case err == nil:
+		m.BrowserOK = boolPtr(true)
+		m.BrowserGroup = browser.CurveID.String()
+	case isServerRejection(err):
+		m.BrowserOK = boolPtr(false)
+		m.Errors = append(m.Errors, "browser-like: "+err.Error())
+	default:
+		m.Errors = append(m.Errors, "browser-like: "+err.Error())
+	}
+
+	// Step 3: one handshake per post-quantum group, on the host that worked.
 	for _, group := range pqGroups {
-		_, _, err := p.handshake(m.Host, pqConfig(m.Host, group))
+		_, _, err := connect(m.Host, pqConfig(m.Host, group))
 		switch {
 		case err == nil:
 			m.PQ[group] = boolPtr(true)
@@ -121,8 +164,8 @@ func (p *Prober) Probe(domain, sector string) (m Measurement) {
 		}
 	}
 
-	// Step 3: classification.
-	m.Classification = classify(m.PQ)
+	// Step 4: classification.
+	m.Classification = classify(m.PQ, m.BrowserGroup)
 	return m
 }
 
@@ -192,14 +235,40 @@ func isServerRejection(err error) bool {
 	return true
 }
 
-// classify turns the post-quantum results into one label.
-func classify(pq map[tls.CurveID]*bool) string {
+// browserConfig imitates a browser offer: TLS 1.3 with a hybrid key share
+// AND a classical fallback key share in the same ClientHello.
+func browserConfig(host string) *tls.Config {
+	return &tls.Config{
+		ServerName:         host,
+		MinVersion:         tls.VersionTLS13,
+		MaxVersion:         tls.VersionTLS13,
+		CurvePreferences:   browserGroups,
+		InsecureSkipVerify: true,
+	}
+}
+
+// classify turns the results into one label. browserGroup is the group the
+// server chose in the browser-like handshake ("" if it failed).
+//
+// Rules, in order:
+//  1. PQC_HYBRID if a hybrid group was accepted, in its own test or in the
+//     browser-like test;
+//  2. PQC_PURE if only MLKEM1024 was accepted;
+//  3. CLASSICAL if the browser-like test chose a classical group: the server
+//     saw X25519MLKEM768 and preferred X25519, so a real visitor gets a
+//     classical key exchange (even if a PQ-only test hit a network error);
+//  4. INCONCLUSIVE if some PQ test hit a network error;
+//  5. CLASSICAL otherwise (every PQ group was rejected).
+func classify(pq map[tls.CurveID]*bool, browserGroup string) string {
 	accepted := func(g tls.CurveID) bool { return pq[g] != nil && *pq[g] }
 	switch {
-	case accepted(tls.X25519MLKEM768) || accepted(tls.SecP256r1MLKEM768):
+	case accepted(tls.X25519MLKEM768) || accepted(tls.SecP256r1MLKEM768) ||
+		browserGroup == tls.X25519MLKEM768.String():
 		return ClassPQCHybrid
 	case accepted(tls.MLKEM1024):
 		return ClassPQCPure
+	case browserGroup != "":
+		return ClassClassical
 	}
 	for _, g := range pqGroups {
 		if pq[g] == nil {

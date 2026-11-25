@@ -15,19 +15,24 @@ import (
 func TestClassify(t *testing.T) {
 	yes, no := boolPtr(true), boolPtr(false)
 	cases := []struct {
-		name string
-		pq   map[tls.CurveID]*bool
-		want string
+		name    string
+		pq      map[tls.CurveID]*bool
+		browser string // group chosen in the browser-like handshake ("" = failed)
+		want    string
 	}{
-		{"x25519 hybrid accepted", map[tls.CurveID]*bool{tls.X25519MLKEM768: yes, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: no}, ClassPQCHybrid},
-		{"p256 hybrid accepted", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: yes, tls.MLKEM1024: no}, ClassPQCHybrid},
-		{"only pure accepted", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: yes}, ClassPQCPure},
-		{"all rejected", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: no}, ClassClassical},
-		{"rejected plus unknown", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: nil, tls.MLKEM1024: no}, ClassInconclusive},
-		{"accepted wins over unknown", map[tls.CurveID]*bool{tls.X25519MLKEM768: yes, tls.SecP256r1MLKEM768: nil, tls.MLKEM1024: nil}, ClassPQCHybrid},
+		{"x25519 hybrid accepted", map[tls.CurveID]*bool{tls.X25519MLKEM768: yes, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: no}, "", ClassPQCHybrid},
+		{"p256 hybrid accepted", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: yes, tls.MLKEM1024: no}, "", ClassPQCHybrid},
+		{"only pure accepted", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: yes}, "", ClassPQCPure},
+		{"all rejected", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: no}, "", ClassClassical},
+		{"rejected plus unknown", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: nil, tls.MLKEM1024: no}, "", ClassInconclusive},
+		{"browser picks hybrid, PQ-only test reset", map[tls.CurveID]*bool{tls.X25519MLKEM768: nil, tls.SecP256r1MLKEM768: nil, tls.MLKEM1024: nil}, "X25519MLKEM768", ClassPQCHybrid},
+		{"browser picks x25519, PQ-only tests reset", map[tls.CurveID]*bool{tls.X25519MLKEM768: nil, tls.SecP256r1MLKEM768: nil, tls.MLKEM1024: nil}, "X25519", ClassClassical},
+		{"browser picks x25519, all rejected", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: no}, "X25519", ClassClassical},
+		{"browser picks x25519 but pure accepted", map[tls.CurveID]*bool{tls.X25519MLKEM768: no, tls.SecP256r1MLKEM768: no, tls.MLKEM1024: yes}, "X25519", ClassPQCPure},
+		{"accepted wins over unknown", map[tls.CurveID]*bool{tls.X25519MLKEM768: yes, tls.SecP256r1MLKEM768: nil, tls.MLKEM1024: nil}, "", ClassPQCHybrid},
 	}
 	for _, c := range cases {
-		if got := classify(c.pq); got != c.want {
+		if got := classify(c.pq, c.browser); got != c.want {
 			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
 		}
 	}

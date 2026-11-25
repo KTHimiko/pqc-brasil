@@ -63,7 +63,10 @@
 Para cada domínio:
 
 1. **Teste de referência (primeiro):** uma conexão "normal" que oferece **só grupos clássicos** (X25519, P-256, P-384, P-521) e aceita TLS 1.0 a 1.3, inclusive suítes antigas. O objetivo é que servidores velhos apareçam como `NO_TLS13`, e não como inacessíveis. Ela registra o IP, a versão de TLS e o grupo clássico negociado, e separa "não suporta PQC" de "site fora do ar". O coletor tenta primeiro `dominio` e, se falhar, `www.dominio`. O nome que funcionou é guardado (`host`) e usado nos testes seguintes.
-2. **Teste pós-quântico:** só se a referência usar TLS 1.3. É **um handshake por grupo**, oferecendo **somente** aquele grupo, na porta 443:
+2. **Teste "como navegador"** (acrescentado em 25/11/2026, depois do piloto): só se a referência usar TLS 1.3. É uma conexão que oferece o `X25519MLKEM768` **e** o X25519 no mesmo ClientHello, com as duas chaves, como fazem o Chrome e o Firefox. Ele registra se a conexão funcionou e o grupo que o servidor escolheu. Serve para duas coisas:
+   - mostrar o que um visitante real recebe;
+   - separar quem não suporta PQC de quem **quebra** quando vê uma chave pós-quântica. No piloto, 13 prefeituras resetavam a conexão na oferta só pós-quântica, mas escolhiam X25519 nesta oferta (conferido com `openssl s_client -groups '*X25519MLKEM768:*X25519'`).
+3. **Teste pós-quântico:** só se a referência usar TLS 1.3. É **um handshake por grupo**, oferecendo **somente** aquele grupo, na porta 443:
    - `X25519MLKEM768` (principal)
    - `SecP256r1MLKEM768`
    - `MLKEM1024` (pós-quântico puro)
@@ -74,18 +77,20 @@ Para cada domínio:
    - **desconhecido**, se houve problema de rede (timeout, conexão resetada). O desconhecido **não** é contado como recusa.
 
    Na F2, alguns servidores simplesmente não responderam ao `MLKEM1024`; o `openssl` confirma o mesmo comportamento.
-3. **DNS:** é resolvido pela própria conexão. O IP efetivamente usado é guardado.
-4. **Certificado:** algoritmo de assinatura (RSA, ECDSA etc.), lido na referência e sem validar o certificado. A assinatura pós-quântica ainda é rara, mas o dado é útil para a discussão.
-5. **Hospedagem:** ASN e organização dona do IP, país do IP e se está atrás de CDN. Classificar cada domínio como `PROVIDER` (configuração TLS gerenciada por CDN/nuvem/hospedagem), `SELF` (gerenciada pela organização) ou `UNKNOWN`, seguindo o método de Wickramasinghe et al. (2026): sinais de DNS (CNAME), cabeçalhos HTTP e, em último caso, o dono do ASN.
-6. **Registro:** data e hora, erros e tempo de resposta.
+4. **DNS:** é resolvido pela própria conexão. O IP efetivamente usado é guardado.
+5. **Certificado:** algoritmo de assinatura (RSA, ECDSA etc.), lido na referência e sem validar o certificado. A assinatura pós-quântica ainda é rara, mas o dado é útil para a discussão.
+6. **Hospedagem:** ASN e organização dona do IP, país do IP e se está atrás de CDN. Classificar cada domínio como `PROVIDER` (configuração TLS gerenciada por CDN/nuvem/hospedagem), `SELF` (gerenciada pela organização) ou `UNKNOWN`, seguindo o método de Wickramasinghe et al. (2026): sinais de DNS (CNAME), cabeçalhos HTTP e, em último caso, o dono do ASN.
+7. **Registro:** data e hora, erros e tempo de resposta. A família do IP (IPv4 ou IPv6) sai da coluna `ip`; o coletor usa a que o sistema escolher, como um navegador.
 
 ### Classificação final de cada domínio
 Os nomes ficam em inglês, como no código:
-- `PQC_HYBRID`: aceitou o X25519MLKEM768 ou o SecP256r1MLKEM768
+- `PQC_HYBRID`: aceitou o X25519MLKEM768 ou o SecP256r1MLKEM768 (no teste próprio ou no teste "como navegador")
 - `PQC_PURE`: aceitou só o MLKEM1024
-- `CLASSICAL`: TLS 1.3 funcionando, e os três grupos pós-quânticos foram recusados
+- `CLASSICAL`: TLS 1.3 funcionando, sem PQC aceito, e no teste "como navegador" o servidor escolheu um grupo clássico (ou recusou os três grupos pós-quânticos)
 - `NO_TLS13`: só TLS 1.2 ou inferior
-- `INCONCLUSIVE`: nenhum grupo pós-quântico aceito, mas algum teste teve erro de rede (não dá para afirmar "sem PQC")
+- `INCONCLUSIVE`: nenhum grupo pós-quântico aceito, o teste "como navegador" também falhou e algum teste teve erro de rede (não dá para afirmar "sem PQC")
+
+Servidores com `browser_ok` diferente de 1 e referência funcionando são os que **quebram para navegadores com PQC ligado**. Eles são contados à parte na análise.
 - `UNREACHABLE`: a referência falhou no domínio e no `www.` (erro de DNS, timeout ou conexão recusada)
 
 ## 8. Ética e boas práticas (obrigatório)
@@ -114,13 +119,18 @@ tcc-pqc-brasil/
 ```
 
 **Tabela principal (SQLite) — `measurements`** (nomes em inglês, como no código; o esquema completo está em `coletor/store.go`):
-`id, run_id, measured_at, domain, sector, host, ip, asn, asn_org, ip_country, cdn, management, tls_version, classical_group, x25519mlkem768, secp256r1mlkem768, mlkem1024, cert_signature_alg, classification, error, elapsed_ms`
+`id, run_id, measured_at, domain, sector, host, ip, asn, asn_org, ip_country, cdn, management, tls_version, classical_group, x25519mlkem768, secp256r1mlkem768, mlkem1024, browser_ok, browser_group, cert_signature_alg, classification, error, elapsed_ms`
 
 - `run_id` identifica a coleta (ex.: `2027-03`). Um mesmo domínio só aparece uma vez por coleta. Se a coleta for interrompida, basta rodar o mesmo comando de novo, e o coletor pula o que já mediu.
-- Grupos pós-quânticos: `1` = aceito, `0` = recusado, `NULL` = desconhecido ou não testado.
+- Grupos pós-quânticos e `browser_ok`: `1` = aceito, `0` = recusado, `NULL` = desconhecido ou não testado. `browser_group` guarda o grupo escolhido no teste "como navegador".
+- Bancos criados antes de 25/11/2026 ganham as duas colunas novas sozinhos; as linhas antigas ficam com elas vazias.
 - `asn`, `asn_org`, `ip_country`, `cdn` e `management` ficam vazios até a F4.
 
-**Limite de taxa no código:** uma taxa única para o programa inteiro (padrão: 2 conexões por segundo; o máximo de 5 está fixado no código) e timeout de 10 s por conexão. Cada domínio usa no máximo 4 conexões em sequência.
+**Limite de taxa no código:**
+- uma taxa única para o programa inteiro (padrão: 2 conexões por segundo; o máximo de 5 está fixado no código) e timeout de 10 s por conexão;
+- cada domínio usa no máximo 6 conexões, em sequência e com **pelo menos 1 s entre elas** (`-gap`): referência no domínio e no `www.`, teste "como navegador" e os três grupos. Depois que `goncalves.mg.gov.br` passou a bloquear no piloto, esse intervalo entrou para não parecer rajada.
+
+**Concorrência (goroutines):** o modo lista roda vários domínios ao mesmo tempo (`-workers`, padrão 8, máximo 32). Todas as goroutines esperam no **mesmo limitador**, então a taxa total não muda. O ganho é que, enquanto um servidor lento segura uma goroutine até o timeout, as outras usam a vez. Só uma goroutine grava no SQLite. Conferido com o detector de corrida do Go (`go test -race` e uma coleta de 20 domínios com o binário `-race`).
 
 ## 10. Fases de desenvolvimento (pensadas para virar artigo)
 

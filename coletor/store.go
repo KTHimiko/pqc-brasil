@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS measurements (
     x25519mlkem768     INTEGER,          -- 1 accepted, 0 rejected, NULL unknown or not tested
     secp256r1mlkem768  INTEGER,
     mlkem1024          INTEGER,
+    browser_ok         INTEGER,          -- browser-like handshake: 1 worked, 0 rejected, NULL network error or not tested
+    browser_group      TEXT,             -- group the server chose in the browser-like handshake
     cert_signature_alg TEXT,
     classification     TEXT    NOT NULL,
     error              TEXT,
@@ -51,7 +53,43 @@ func openStore(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := addMissingColumns(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
+}
+
+// newColumns were added after the first pilots. Older database files get
+// them with ALTER TABLE; their old rows keep NULL there.
+var newColumns = map[string]string{
+	"browser_ok":    "INTEGER",
+	"browser_group": "TEXT",
+}
+
+func addMissingColumns(db *sql.DB) error {
+	rows, err := db.Query(`SELECT name FROM pragma_table_info('measurements')`)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	rows.Close()
+	for name, typ := range newColumns {
+		if !have[name] {
+			if _, err := db.Exec(`ALTER TABLE measurements ADD COLUMN ` + name + ` ` + typ); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -69,9 +107,9 @@ func (s *Store) Save(runID string, m Measurement) error {
 	_, err := s.db.Exec(`
 INSERT INTO measurements (
     run_id, measured_at, domain, sector, host, ip, tls_version, classical_group,
-    x25519mlkem768, secp256r1mlkem768, mlkem1024, cert_signature_alg,
-    classification, error, elapsed_ms
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    x25519mlkem768, secp256r1mlkem768, mlkem1024, browser_ok, browser_group,
+    cert_signature_alg, classification, error, elapsed_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		runID,
 		m.MeasuredAt.Format(time.RFC3339),
 		m.Domain,
@@ -83,6 +121,8 @@ INSERT INTO measurements (
 		nullBool(m.PQ[tls.X25519MLKEM768]),
 		nullBool(m.PQ[tls.SecP256r1MLKEM768]),
 		nullBool(m.PQ[tls.MLKEM1024]),
+		nullBool(m.BrowserOK),
+		nullString(m.BrowserGroup),
 		nullString(m.CertSignatureAlg),
 		m.Classification,
 		nullString(strings.Join(m.Errors, " | ")),
