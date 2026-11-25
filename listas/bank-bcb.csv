@@ -1,0 +1,126 @@
+# Source: Banco Central do Brasil, Relação de Instituições em Funcionamento no País (ODbL), https://olinda.bcb.gov.br/olinda/servico/Instituicoes_em_funcionamento/versao/v1/odata/SedesBancoComMultCE (all segments) + DominiosVerificados + DNS check, built 2026-11-25T14:16:12Z
+# Rule: declared website host (without www.), else own verified domain (DominiosVerificados, "Dominio próprio"); kept if it or www.<it> resolves
+# Counts: 153 institutions, 143 declared a website, 5 declared third-party/invalid, 132 via declared, 1 via verified, 20 without domain, 1 DNS errors, 121 unique domains
+# Built by listas/tools/bcb. Do not edit by hand.
+domain,sector,source
+abcbrasil.com.br,bank,bcb-declared:28195667
+abnamro.com,bank,bcb-declared:03532415
+afinz.com.br,bank,bcb-declared:04814563
+agibank.com.br,bank,bcb-declared:10664513
+andbank.com.br,bank,bcb-declared:48795256
+banco.bradesco,bank,bcb-declared:60746948
+banco.stonex.com,bank,bcb-declared:28811341
+bancoamazonia.com.br,bank,bcb-declared:04902979
+bancoarbi.com.br,bank,bcb-declared:54403563
+bancobari.com.br,bank,bcb-declared:00556603
+bancobbcdigital.com.br,bank,bcb-declared:01852137
+bancobmg.com.br,bank,bcb-declared:50585090 61186680 62421979
+bancobs2.com.br,bank,bcb-verified:71027866
+bancocargill.com.br,bank,bcb-declared:03609817
+bancocedula.com.br,bank,bcb-declared:33132044
+bancoclassico.com.br,bank,bcb-declared:31597552
+bancodigimais.com.br,bank,bcb-declared:92874270
+bancodll.com.br,bank,bcb-declared:05040481
+bancofibra.com.br,bank,bcb-declared:58616418
+bancoguanabara.com.br,bank,bcb-declared:31880826
+bancohonda.com.br,bank,bcb-declared:03634220
+bancoinbursa.com.br,bank,bcb-declared:04866275
+bancokdb.com.br,bank,bcb-declared:07656500
+bancokebhana.com.br,bank,bcb-declared:02318507
+bancokomatsu.com.br,bank,bcb-declared:23903068
+bancomercedesbenz.com.br,bank,bcb-declared:60814191
+bancomoneo.com.br,bank,bcb-declared:07441209
+bancomoneycorp.com.br,bank,bcb-declared:08609934
+bancopaulista.com.br,bank,bcb-declared:61820817
+bancorandon.com,bank,bcb-declared:11476673
+bancosemear.com.br,bank,bcb-declared:00795423
+bancostellantis.com.br,bank,bcb-declared:62237425
+bancotopazio.com.br,bank,bcb-declared:07679404
+bancotoyota.com.br,bank,bcb-declared:03215790
+bancotricury.com.br,bank,bcb-declared:57839805
+bancovolvo.com.br,bank,bcb-declared:58017179
+bancovr.com.br,bank,bcb-declared:78626983
+bancovw.com.br,bank,bcb-declared:59109165
+bancowesternunion.com.br,bank,bcb-declared:13720915
+bancoxcmg.com.br,bank,bcb-declared:36658769
+banese.com.br,bank,bcb-declared:13009717
+banestes.com.br,bank,bcb-declared:28127603
+bankofchina.com,bank,bcb-declared:10690848
+banpara.b.br,bank,bcb-declared:04913711
+banrisul.com.br,bank,bcb-declared:92702067
+bb.com.br,bank,bcb-declared:00000000
+bcgbrasil.com.br,bank,bcb-declared:33466988
+bhcb.com.br,bank,bcb-declared:30172491
+bib.com.br,bank,bcb-declared:31895683
+bnabr.com.br,bank,bcb-declared:33042151
+bnb.gov.br,bank,bcb-declared:07237373
+bnpparibas.com.br,bank,bcb-declared:01522368
+bnymellon.com,bank,bcb-declared:42272526
+bocbrasil.com.br,bank,bcb-declared:07450604
+bocombbm.com.br,bank,bcb-declared:15114366
+bofabrasil.com.br,bank,bcb-declared:62073200
+br.bk.mufg.jp,bank,bcb-declared:60498557
+br.ebury.com,bank,bcb-declared:13059145
+br.scotiabank.com,bank,bcb-declared:29030467
+bradescard.com.br,bank,bcb-declared:04184779
+bradescobbi.com.br,bank,bcb-declared:06271464
+brazabank.com.br,bank,bcb-declared:19307785
+brp.com.br,bank,bcb-declared:00517645
+btgpactual.com,bank,bcb-declared:30306294 76543115
+bv.com.br,bank,bcb-declared:01858774 59588111
+ca-cib.com.br,bank,bcb-declared:75647891
+caixa.gov.br,bank,bcb-declared:00360305
+carrefoursolucoes.com.br,bank,bcb-declared:08357240
+chevroletsf.com.br,bank,bcb-declared:59274605
+citibank.com.br,bank,bcb-declared:33042953 33479023
+cnhindustrialcapital.com,bank,bcb-declared:02992446
+crefisa.com.br,bank,bcb-declared:61033106
+daycoval.com.br,bank,bcb-declared:43818780 62232889
+deere.com.br,bank,bcb-declared:91884981
+deutsche-bank.com.br,bank,bcb-declared:62331228
+digio.com.br,bank,bcb-declared:27098060
+equipmentsolutions.groupebpce.com,bank,bcb-declared:62816426
+fator.com.br,bank,bcb-declared:33644196
+financiamentos.bradesco,bank,bcb-declared:07207996
+finaxis.com.br,bank,bcb-declared:11758741
+genial.com.vc,bank,bcb-declared:45246410
+goldmansachs.com,bank,bcb-declared:04332281
+hsbc.com.br,bank,bcb-declared:53518684
+ibm.com.br,bank,bcb-declared:34270520
+icbc.com.cn,bank,bcb-declared:17453575
+intergo.app,bank,bcb-declared:00416968
+intesasanpaolobrasil.com.br,bank,bcb-declared:55230916
+intexbank.com.br,bank,bcb-declared:02992317
+itau.com.br,bank,bcb-declared:60394079 60701190 60872504 61182408
+jpmorgan.com,bank,bcb-declared:33172537
+jpmorganchase.com,bank,bcb-declared:46518205
+mercantil.com.br,bank,bcb-declared:17184037
+mobilize-fs.com.br,bank,bcb-declared:62307848
+morganstanley.com.br,bank,bcb-declared:02801938
+nbcbank.com.br,bank,bcb-declared:74828799
+novo.brb.com.br,bank,bcb-declared:00000208
+original.com.br,bank,bcb-declared:92894922
+ourinvest.com.br,bank,bcb-declared:78632767
+paccarfinancial.com.br,bank,bcb-declared:28517628
+pagseguro.vc,bank,bcb-declared:10264663
+paranabanco.com.br,bank,bcb-declared:14388334
+picpay.com,bank,bcb-declared:09516419
+pine.com,bank,bcb-declared:62144175
+rabobank.com.br,bank,bcb-declared:01023570
+rendimento.com.br,bank,bcb-declared:68900810
+safra.com.br,bank,bcb-declared:03017677 03323840 58160789
+santander.com.br,bank,bcb-declared:10866788 90400888
+scaniabanco.com.br,bank,bcb-declared:11417016
+sicoob.com.br,bank,bcb-declared:02038232
+sicredi.com.br,bank,bcb-declared:01181521
+smbcgroup.com.br,bank,bcb-declared:60518222
+socialbank.com.br,bank,bcb-declared:15173776
+societegeneralebrasil.com.br,bank,bcb-declared:61533584
+sofisa.com.br,bank,bcb-declared:60889128
+travelexbank.com.br,bank,bcb-declared:11703662
+tribanco.com.br,bank,bcb-declared:17351180
+ubs.com,bank,bcb-declared:32062580
+wooribank.com.br,bank,bcb-declared:15357060
+www2.losango.com.br,bank,bcb-declared:33254319
+xp.inc,bank,bcb-declared:33264668
+yamahaservicosfinanceiros.com.br,bank,bcb-declared:10371492
