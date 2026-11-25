@@ -12,6 +12,8 @@ Esta tabela vai para a seção de Metodologia do artigo (F3).
 | `isp-peeringdb.csv` | `isp` (provedores de acesso) | PeeringDB, API pública | 2026-11-24 00:19 | 2.579 redes | 2.455 sites únicos |
 | `gov-municipal.csv` | `gov-municipal` (prefeituras) | IBGE (lista de municípios) + verificação no DNS | 2026-11-24 21:51 | 5.571 municípios | 5.234 domínios |
 | `gov-federal.csv` | `gov-federal` (registro nacional `.gov.br`) | Domínios Gov.br (cópia de 2018) − lista oficial de cancelados + DNS | 2026-11-24 21:51 | 1.594 domínios | 792 domínios |
+| `bank-bcb.csv` | `bank` (bancos) | Banco Central, "Relação de Instituições em Funcionamento no País" + DNS | 2026-11-25 14:16 | 153 instituições | 121 domínios |
+| `fintech-bcb.csv` | `fintech` (pagamento, SCD, SEP) | Banco Central, mesma fonte + DNS | 2026-11-25 14:16 | 342 instituições | 216 domínios |
 | `test-sample.csv` | vários | escolha manual, **só para testar o coletor (F2)** | 2026-11-23 | 20 | 20 |
 
 ## `gov-municipal.csv` e `gov-federal.csv` — governo
@@ -54,6 +56,35 @@ Os dados de origem são abertos e ficam versionados em `raw/`:
   - a lista é de 2018: órgãos criados depois **não entram**;
   - o registro `.gov.br` de 2º nível inclui também empresas públicas e alguns órgãos não federais;
   - **pendente:** tentar obter a versão atual no dados.gov.br, que pede cadastro para ter a chave da API.
+
+## `bank-bcb.csv` e `fintech-bcb.csv` — bancos e fintechs
+
+Gerador: `listas/tools/bcb` (`cd listas/tools/bcb && go run .`, menos de 1 min).
+
+- **Fonte:** Banco Central do Brasil, conjunto [Relação de Instituições em Funcionamento no País](https://dadosabertos.bcb.gov.br/dataset/relacao-de-instituicoes-em-funcionamento-no-pais), pela API pública Olinda `Instituicoes_em_funcionamento/v1`. Metadados atualizados em 11/11/2026.
+- **Licença:** ODbL (Open Data Commons Open Database License), conferida no portal em 25/11/2026. Ela permite versionar os dados com atribuição. As listas derivadas também ficam sob a ODbL.
+- **Recortes:**
+  - `bank`: todo o recurso `SedesBancoComMultCE` (153 sedes): bancos múltiplos, comerciais, de câmbio, filiais estrangeiras, Caixa e Banco do Brasil;
+  - `fintech`: do recurso `SedesSociedades`, só instituições de pagamento (194), sociedades de crédito direto (137) e de empréstimo entre pessoas (11). Corretoras, DTVMs e financeiras tradicionais ficam fora.
+- **Regra (um domínio por instituição):**
+  1. o site declarado no campo `SITIO_NA_INTERNET`, reduzido ao nome do host e sem `www.` (ex.: `HTTPS://WWW.SAFRA.COM.BR/CHAT-OUVIDORIA.HTM` → `safra.com.br`);
+  2. se o declarado for de terceiros (WhatsApp, `bit.ly`, `rebrand.ly`) ou não existir no DNS, entra o domínio do tipo "Dominio próprio" do recurso oficial `DominiosVerificados` para o mesmo CNPJ (o de menos partes primeiro e, no empate, em ordem alfabética);
+  3. fica o primeiro candidato que existe no DNS (ele ou o `www.`).
+  - Instituições com o mesmo site viram uma linha só. A coluna `source` diz a origem e guarda todas as raízes de CNPJ (ex.: `itau.com.br` → `bcb-declared:60394079 60701190 60872504 61182408`). `bcb-verified` marca os domínios que vieram do `DominiosVerificados`.
+- **Resultado:**
+  - bancos: 133 de 153 instituições com domínio, **121 domínios** (1 veio do `DominiosVerificados`); 20 sem domínio;
+  - fintechs: 226 de 342 com domínio, **216 domínios** (14 instituições pelo `DominiosVerificados`); 116 sem domínio, quase todas porque **não declaram site**;
+  - 4 domínios estão nas duas listas, porque banco e fintech são do mesmo grupo: `itau.com.br`, `safra.com.br`, `pagseguro.vc` e `afinz.com.br`.
+- **Bancos que ficaram fora (25/11/2026):**
+  - site declarado de terceiros e sem domínio verificado: Banco PAN (`bit.ly`), C6 e C6 Consignado (WhatsApp), Omni (`rebrand.ly`);
+  - site declarado sem endereço no DNS: Itaú Veículos (`bancofiat.com.br`, marca antiga), Mizuho (`mizuhobank.com`), Banco B3 (`www2.bmfbovespa.com.br`), Rodobens, Caterpillar; DNS quebrado (`SERVFAIL`): Luso Brasileiro;
+  - sem site declarado nem verificado: 10 (ex.: Senff, Traton, State Street, Bradesco BERJ).
+- **Reprodutibilidade:** as respostas da API ficam versionadas em `raw/` (`bcb-sedes-bancos.json`, `bcb-sedes-sociedades.json`, `bcb-dominios-verificados.json`). A base muda com frequência (entre duas execuções seguidas em 25/11/2026, uma fintech passou a declarar site), então para o artigo vale o snapshot da data acima.
+- **Limitações (declarar no artigo):**
+  - o site é **autodeclarado** ao Banco Central e às vezes é estrangeiro (24 dos 121 domínios de bancos não são `.br`, ex.: `icbc.com.cn`, `goldmansachs.com`) ou de marca antiga;
+  - alguns declarados são domínios curtos de links da própria instituição (`intergo.app` do Inter, `pagseguro.vc`, `xp.inc`). Ficaram, porque são da instituição: em 25/11/2026, `intergo.app` estava no mesmo provedor (CloudFront) que `bancointer.com.br`;
+  - um terço das fintechs fica fora por não declarar site: viés para as que se apresentam com site próprio;
+  - cooperativas de crédito (recurso `SedesCooperativas`) ficam fora: **trabalho futuro**.
 
 ## `isp-peeringdb.csv` — provedores regionais
 
